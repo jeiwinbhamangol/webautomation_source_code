@@ -17,7 +17,8 @@ import maestro.mockserver.MockInteractor
 
 object MaestroStudio {
 
-    fun start(port: Int, maestro: Maestro?) {
+    fun start(port: Int, maestro: Maestro?, commandOutputPath: String? = null) {
+        commandOutputPath?.let { DeviceService.setCommandOutputPath(it) }
         embeddedServer(Netty, port = port) {
             install(CORS) {
                 allowHost("localhost:3000")

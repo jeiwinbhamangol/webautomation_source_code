@@ -678,6 +678,7 @@ class Maestro(
             isStudio: Boolean,
             isHeadless: Boolean,
             screenSize: String?,
+            webDebugger: String? = null
         ): Maestro {
             // Check that JRE is at least 11
             val version = System.getProperty("java.version")
@@ -694,6 +695,7 @@ class Maestro(
                 isStudio = isStudio,
                 isHeadless = isHeadless,
                 screenSize = screenSize,
+                attachDebuggerAddress = webDebugger
             )
             driver.open()
             return Maestro(driver)

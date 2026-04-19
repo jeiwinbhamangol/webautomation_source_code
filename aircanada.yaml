@@ -1,0 +1,11 @@
+url: https://www.aircanada.com/
+---
+# - launchApp
+
+# - runFlow:
+#     when:
+#       visible: "Accept all"
+#     commands:
+#       - tapOn: "Accept all"
+
+- tapOn: "Flight Status"

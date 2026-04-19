@@ -47,7 +47,8 @@ private const val SYNTHETIC_COORDINATE_SPACE_OFFSET = 100000
 class CdpWebDriver(
     val isStudio: Boolean,
     private val isHeadless: Boolean = false,
-    private val screenSize: String?
+    private val screenSize: String?,
+    private val attachDebuggerAddress: String? = null
 ) : Driver {
 
     private lateinit var cdpClient: CdpClient
@@ -86,7 +87,7 @@ class CdpWebDriver(
         }
 
         if (isStudio) {
-            seleniumDriver?.get("https://maestro.mobile.dev")
+            seleniumDriver?.get("https://google.com")
         }
     }
 
@@ -96,43 +97,64 @@ class CdpWebDriver(
         Logger.getLogger("org.openqa.selenium").level = Level.OFF
         Logger.getLogger("org.openqa.selenium.devtools.CdpVersionFinder").level = Level.OFF
 
-        val driverService = ChromeDriverService.Builder()
-            .withLogLevel(ChromiumDriverLogLevel.OFF)
-            .build()
+        val chromeOptions = ChromeOptions().apply {
 
-        val driver = ChromeDriver(
-            driverService,
-            ChromeOptions().apply {
+            if (!attachDebuggerAddress.isNullOrEmpty()) {
+                // Attach to existing Chrome instance
+                setExperimentalOption("debuggerAddress", attachDebuggerAddress)
+            } else {
+                // Default behavior (launch new Chrome)
+
                 addArguments("--remote-allow-origins=*")
                 addArguments("--disable-search-engine-choice-screen")
                 addArguments("--lang=en")
+                
+                // Add flags to prevent DevToolsActivePort error
+                addArguments("--no-sandbox")
+                addArguments("--disable-dev-shm-usage")
+                addArguments("--disable-gpu")
+                addArguments("--remote-debugging-port=9222")
 
                 // Disable password management
                 addArguments("--password-store=basic")
+
                 val chromePrefs = hashMapOf<String, Any>(
                     "credentials_enable_service" to false,
                     "profile.password_manager_enabled" to false,
-                    "profile.password_manager_leak_detection" to false   // important one
+                    "profile.password_manager_leak_detection" to false
                 )
                 setExperimentalOption("prefs", chromePrefs)
 
                 if (isHeadless) {
                     addArguments("--headless=new")
-                    if(screenSize != null){
-                        addArguments("--window-size=" + screenSize.replace('x',','))
-                    }
-                    else{
+
+                    if (screenSize != null) {
+                        addArguments("--window-size=" + screenSize.replace('x', ','))
+                    } else {
                         addArguments("--window-size=1024,768")
                     }
+
                     setExperimentalOption("detach", true)
                 }
             }
-        )
+        }
 
-        val options = driver.capabilities.getCapability("goog:chromeOptions") as Map<String, Any>
-        val debuggerAddress = options["debuggerAddress"] as String
+        val driverService = ChromeDriverService.Builder()
+            .withLogLevel(ChromiumDriverLogLevel.OFF)
+            .build()
+
+        val driver = ChromeDriver(driverService, chromeOptions)
+
+        // Setup CDP Client
+
+        val debuggerAddress = if (!attachDebuggerAddress.isNullOrEmpty()) {
+            attachDebuggerAddress
+        } else {
+            val options = driver.capabilities.getCapability("goog:chromeOptions") as Map<String, Any>
+            options["debuggerAddress"] as String
+        }
+
         val parts = debuggerAddress.split(":")
-
         cdpClient = CdpClient(
             host = parts[0],
             port = parts[1].toInt()
@@ -213,8 +235,8 @@ class CdpWebDriver(
     }
 
     override fun deviceInfo(): DeviceInfo {
-        val width = executeJS("window.innerWidth") as Int
-        val height = executeJS("window.innerHeight") as Int
+        val width = executeJS("window.innerWidth") as? Int ?: 0
+        val height = executeJS("window.innerHeight") as? Int ?: 0
 
         return DeviceInfo(
             platform = Platform.WEB,
@@ -631,7 +653,7 @@ class CdpWebDriver(
 }
 
 fun main() {
-    val driver = CdpWebDriver(isStudio = false, isHeadless = false, screenSize = null)
+    val driver = CdpWebDriver(isStudio = false, isHeadless = false, screenSize = null, attachDebuggerAddress = null)
     driver.open()
 
     try {

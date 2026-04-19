@@ -38,9 +38,25 @@ private data class FormatCommandsRequest(
     val commands: List<String>,
 )
 
+private data class OpenUrlRequest(
+    val url: String,
+)
+
+private data class SaveCommandRequest(
+    val command: String,
+)
+
+private data class ConfigRequest(
+    val commandOutputPath: String?,
+)
+
 private data class FormattedFlow(
     val config: String,
     val commands: String,
+)
+
+private data class ElementCoordinateRequest(
+    val index: Int
 )
 
 object DeviceService {
@@ -52,6 +68,18 @@ object DeviceService {
     private val savedScreenshots = mutableListOf<File>()
 
     private var lastViewHierarchy: TreeNode? = null
+
+    private var lastElements: List<UIElement>? = null
+    private var lastDeviceWidth: Int = 0
+    private var lastDeviceHeight: Int = 0
+    private var lastDeviceScreenJson: String? = null
+
+    @Volatile
+    private var commandOutputPath: String = "./command_output.json"
+
+    fun setCommandOutputPath(path: String) {
+        commandOutputPath = path
+    }
 
     fun routes(routing: Routing, maestro: Maestro) {
         routing.post("/api/run-command") {
@@ -67,6 +95,16 @@ object DeviceService {
                 call.respond(HttpStatusCode.BadRequest, listOfNotNull(e.errorMessage, e.docs).joinToString("\n"))
             } catch (e: Exception) {
                 call.respond(HttpStatusCode.BadRequest, e.message ?: "Failed to run command")
+            }
+        }
+        routing.post("/api/open-url") {
+            val request = call.parseBody<OpenUrlRequest>()
+            try {
+                val commands = MaestroFlowParser.parseCommand(Paths.get(""), "", "openLink: ${request.url}")
+                executeCommands(maestro, commands)
+                call.respond(HttpStatusCode.OK, """{"status":"ok","url":"${request.url}"}""")
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.BadRequest, e.message ?: "Failed to open URL")
             }
         }
         routing.post("/api/format-flow") {
@@ -87,11 +125,21 @@ object DeviceService {
                         val deviceScreen = getDeviceScreen(maestro)
                         writeStringUtf8("data: $deviceScreen\n\n")
                         flush()
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                        Thread.sleep(1000)
                         // Ignoring the exception to prevent SSE stream from dying
                         // Don't log since this floods the terminal after killing studio
                     }
                 }
+            }
+        }
+        routing.get("/api/device-screen") {
+            val cached = lastDeviceScreenJson
+            if (cached != null) {
+                call.respondText(cached, ContentType.Application.Json)
+            } else {
+                call.respond(HttpStatusCode.NotFound, "No device screen available yet")
             }
         }
         routing.get("/api/last-view-hierarchy") {
@@ -100,6 +148,70 @@ object DeviceService {
             } else {
                 val response = jacksonObjectMapper().writeValueAsString(lastViewHierarchy)
                 call.respond(response)
+            }
+        }
+        routing.post("/api/save-command") {
+            val request = call.parseBody<SaveCommandRequest>()
+            try {
+                val outputFile = File(commandOutputPath)
+                outputFile.parentFile?.mkdirs()
+                val json = jacksonObjectMapper().writeValueAsString(mapOf("command" to request.command))
+                outputFile.writeText(json)
+                call.respond(HttpStatusCode.OK, """{"status":"ok","path":"${outputFile.absolutePath}"}""")
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.InternalServerError, e.message ?: "Failed to save command")
+            }
+        }
+        routing.post("/api/element-coordinates") {
+            val request = call.parseBody<ElementCoordinateRequest>()
+            try {
+                val elements = lastElements
+                val width = lastDeviceWidth
+                val height = lastDeviceHeight
+
+                if (elements == null || width == 0 || height == 0) {
+                    call.respond(HttpStatusCode.BadRequest, "No device screen available")
+                    return@post
+                }
+
+                if (request.index < 0 || request.index >= elements.size) {
+                    call.respond(HttpStatusCode.BadRequest, "Invalid index")
+                    return@post
+                }
+
+                val element = elements[request.index]
+                val bounds = element.bounds
+
+                if (bounds == null) {
+                    call.respond(HttpStatusCode.BadRequest, "Element has no bounds")
+                    return@post
+                }
+
+                val x = bounds.x + (bounds.width / 2)
+                val y = bounds.y + (bounds.height / 2)
+                val scaledX = x.toDouble() / width
+                val scaledY = y.toDouble() / height
+
+                val response = mapOf(
+                    "x" to x,
+                    "y" to y,
+                    "scaledX" to scaledX,
+                    "scaledY" to scaledY,
+                    "id" to element.id
+                )
+
+                call.respond(HttpStatusCode.OK, jacksonObjectMapper().writeValueAsString(response))
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.InternalServerError, e.message ?: "Failed to get element coordinates")
+            }
+        }
+        routing.post("/api/config") {
+            val request = call.parseBody<ConfigRequest>()
+            try {
+                request.commandOutputPath?.let { commandOutputPath = it }
+                call.respond(HttpStatusCode.OK, """{"status":"ok","commandOutputPath":"$commandOutputPath"}""")
+            } catch (e: Exception) {
+                call.respond(HttpStatusCode.InternalServerError, e.message ?: "Failed to update config")
             }
         }
         routing.static("/screenshot") {
@@ -168,10 +280,11 @@ object DeviceService {
             }
             fun createElementId(): String {
                 val parts = listOfNotNull(resourceId, resourceIdIndex, text, textIndex)
-                val fallbackId = bounds?.let { (x, y, w, h) -> "$x,$y,$w,$h" } ?: UUID.randomUUID().toString()
+                val boundsStr = bounds?.let { (x, y, w, h) -> "$x,$y,$w,$h" }
+                val fallbackId = boundsStr ?: UUID.randomUUID().toString()
                 val id = if (parts.isEmpty()) fallbackId else parts.joinToString("-")
                 val index = ids.compute(id) { _, i -> (i ?: 0) + 1}
-                return if (index == 1) id else "$id-$index"
+                return if (index == 1) id else "$id-$boundsStr"
             }
             val id = createElementId()
             UIElement(id, bounds, resourceId, resourceIdIndex, text, hintText, accessibilityText, textIndex)
@@ -197,10 +310,15 @@ object DeviceService {
 
         val url = tree.attributes["url"]
         val elements = treeToElements(tree)
+        lastElements = elements
+        lastDeviceWidth = deviceWidth
+        lastDeviceHeight = deviceHeight
         val deviceScreen = DeviceScreen(deviceInfo.platform, "/screenshot/${screenshotFile.name}", deviceWidth, deviceHeight, elements, url)
-        return jacksonObjectMapper()
+        val json = jacksonObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
             .writeValueAsString(deviceScreen)
+        lastDeviceScreenJson = json
+        return json
     }
 
     private fun TreeNode.bounds(): UIElementBounds? {

@@ -48,23 +48,35 @@ export const DeviceProvider: React.FC<DeviceProviderProps> = ({
   const [currentCommandValue, setCurrentCommandValue] = useState<string>("");
 
   /**
+   * On mount, fetch cached device screen for instant display
+   */
+  useEffect(() => {
+    fetch("/api/device-screen")
+      .then((res) => {
+        if (res.ok) return res.json();
+        return null;
+      })
+      .then((data: DeviceScreen | null) => {
+        if (data) {
+          setDeviceScreenState(data);
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {
+        // ignore - SSE will provide data eventually
+      });
+  }, []);
+
+  /**
    * Update device only when it is changed.
    * This is to stop unnecessary renders inside the app
    */
   useEffect(() => {
     if (fetchedDeviceScreen) {
-      // Check if other device data (besides screenshot) has changed before setting it
-      const { screenshot: screenshotFetched, ...restOfFetchedData } =
-        fetchedDeviceScreen;
-      let restOfPrevData = {};
-      if (prevDeviceScreenRef.current) {
-        const { screenshot: __, ...restData } = prevDeviceScreenRef.current;
-        restOfPrevData = restData;
-      }
-      if (!_.isEqual(restOfPrevData, restOfFetchedData)) {
-        setDeviceScreenState(fetchedDeviceScreen);
-        prevDeviceScreenRef.current = fetchedDeviceScreen;
-      }
+      // We want to avoid deep equality checks which cause massive lag.
+      // Also, we want to update the screenshot even if just the UI visuals change!
+      setDeviceScreenState(fetchedDeviceScreen);
+      prevDeviceScreenRef.current = fetchedDeviceScreen;
     }
   }, [fetchedDeviceScreen]);
 

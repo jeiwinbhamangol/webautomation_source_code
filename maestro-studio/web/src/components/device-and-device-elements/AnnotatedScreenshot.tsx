@@ -13,12 +13,14 @@ const Annotation = ({
   deviceWidth,
   deviceHeight,
   state,
+  index,
   onClick,
 }: {
   element: UIElement;
   deviceWidth: number;
   deviceHeight: number;
   state: AnnotationState;
+  index: number;
   onClick: () => void;
 }) => {
   if (!element.bounds || state === "hidden") return null;
@@ -55,7 +57,13 @@ const Annotation = ({
           ...style,
         }}
         onClick={onClick}
-      />
+      >
+        <div className="absolute left-0 bg-red-500/90 text-white text-[8px] leading-tight px-[3px] py-[1px] font-bold z-20 pointer-events-none rounded-sm"
+          style={{ bottom: '100%', marginBottom: '1px' }}
+        >
+          {index}
+        </div>
+      </div>
     </>
   );
 };
@@ -225,7 +233,7 @@ export const AnnotatedScreenshot = ({
     }
   }, [deviceScreen, mouse, annotationsEnabled, hasMouseLeft, onHover]);
 
-  const createAnnotation = (element: UIElement) => {
+  const createAnnotation = (element: UIElement, index: number) => {
     let state: AnnotationState = "default";
     if (inspectedElement?.id === element?.id) {
       state = "selected";
@@ -241,6 +249,7 @@ export const AnnotatedScreenshot = ({
         deviceWidth={deviceScreen?.width || 0}
         deviceHeight={deviceScreen?.height || 0}
         state={state}
+        index={index}
         onClick={() => {
           if (inspectedElement) {
             setInspectedElement(null);
@@ -282,29 +291,29 @@ export const AnnotatedScreenshot = ({
   return (
     <div
       ref={ref}
-      className="relative overflow-hidden"
-      style={{
-        aspectRatio: deviceScreen
-          ? deviceScreen.width / deviceScreen.height
-          : 1,
-      }}
+      className="relative w-full h-full flex items-center justify-center"
       onClick={() => {
         if (inspectedElement) {
           setInspectedElement(null);
         }
       }}
     >
-      <img
-        className="h-full pointer-events-none select-none"
-        src={deviceScreen?.screenshot || undefined}
-        alt="screenshot"
-      />
-      {createCrosshairs()}
-      {(annotationsEnabled || !mouse.isOver) && (
-        <div className="w-full h-full">
-          {deviceScreen?.elements.map(createAnnotation)}
-        </div>
-      )}
+      <div
+        className="relative flex items-center justify-center"
+        style={{ maxWidth: '100%', maxHeight: '100%' }}
+      >
+        <img
+          className="max-w-full max-h-full object-contain pointer-events-none select-none"
+          src={deviceScreen?.screenshot || undefined}
+          alt="screenshot"
+        />
+        {createCrosshairs()}
+        {(annotationsEnabled || !mouse.isOver) && (
+          <div className="absolute inset-0 w-full h-full">
+            {deviceScreen?.elements.map((el, i) => createAnnotation(el, i))}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

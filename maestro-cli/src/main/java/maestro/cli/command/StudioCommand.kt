@@ -58,16 +58,19 @@ class StudioCommand : Callable<Int> {
     )
     private var appleTeamId: String? = null
 
+    @Option(
+        names = ["--command-output"],
+        description = ["Path to the JSON file where tap commands will be saved. Defaults to ./command_output.json"]
+    )
+    private var commandOutput: String? = null
+
+    @Option(
+        names = ["--web-debugger"],
+        description = ["(Web only) Attach to an existing Chrome instance via debugger address (example: localhost:9222)"]
+    )
+    private var webDebugger: String? = null
+
     override fun call(): Int {
-        println()
-        println("""
-        ╭────────────────────────────────────────────────────────────────────────────────╮
-        │                                                                                │
-        │          Download the new and improved Maestro Studio app today!               │
-        │                                                                                │
-        │ https://maestro.dev?utm_source=cli&utm_campaign=download_studio#maestro-studio │
-        │                                                                                │
-        ╰────────────────────────────────────────────────────────────────────────────────╯""".trimIndent().bold())
         println()
 
         TestDebugReporter.install(debugOutputPathAsString = debugOutput, printToConsole = parent?.verbose == true)
@@ -80,11 +83,12 @@ class StudioCommand : Callable<Int> {
             deviceId = parent?.deviceId,
             platform = parent?.platform,
             isStudio = true,
+            webDebugger = webDebugger
         ) { session ->
             session.maestro.setAndroidChromeDevToolsEnabled(androidWebViewHierarchy == "devtools")
 
             val port = getFreePort()
-            MaestroStudio.start(port, session.maestro)
+            MaestroStudio.start(port, session.maestro, commandOutput)
 
             val studioUrl = "http://localhost:${port}"
             val message = ("Maestro Studio".bold() + " is running at " + studioUrl.blue()).box()

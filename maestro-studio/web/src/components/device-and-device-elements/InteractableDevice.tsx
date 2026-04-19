@@ -46,14 +46,9 @@ export default function InteractableDevice({
   return (
     <GestureDiv
       className={clsx(
-        "rounded-lg overflow-hidden w-full",
+        "overflow-hidden w-full h-full flex items-center justify-center bg-gray-900",
         enableGestureControl ? "border-2 box-content border-pink-500" : ""
       )}
-      style={{
-        aspectRatio: deviceScreen
-          ? deviceScreen.width / deviceScreen.height
-          : 1,
-      }}
       onTap={onTapGesture}
       onSwipe={onSwipeGesture}
       gesturesEnabled={enableGestureControl ? metaKeyDown : false}

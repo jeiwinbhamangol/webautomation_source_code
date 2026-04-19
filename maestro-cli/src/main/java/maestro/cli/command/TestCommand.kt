@@ -95,6 +95,8 @@ class TestCommand : Callable<Int> {
     @CommandLine.Parameters(description = ["One or more flow files or folders containing flow files"], arity = "1..*")
     private var flowFiles: Set<File> = emptySet()
 
+
+
     @Option(
         names = ["--config"],
         description = ["Optional YAML configuration file for the workspace. If not provided, Maestro will look for a config.yaml file in the workspace's root directory."]
@@ -185,6 +187,12 @@ class TestCommand : Callable<Int> {
         description = ["(Web only) Set the size of the headless browser. Use the format {Width}x{Height}. Usage is --screen-size 1920x1080"],
     )
     private var screenSize: String? = null
+
+    @Option(
+    names = ["--web-debugger"],
+    description = ["(Web only) Attach to an existing Chrome instance via debugger address (example: localhost:9222)"]
+    )
+    private var webDebugger: String? = null
 
     @Option(
         names = ["--analyze"],
@@ -483,7 +491,8 @@ class TestCommand : Callable<Int> {
             isHeadless = headless,
             screenSize = screenSize,
             reinstallDriver = reinstallDriver,
-            executionPlan = executionPlan
+            executionPlan = executionPlan,
+            webDebugger = webDebugger
         ) { session ->
             val maestro = session.maestro
             val device = session.device
